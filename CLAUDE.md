@@ -3,9 +3,9 @@
 This file is the procedure for work in this repository.  The POD and the files
 named below say what the code is and how it is written.
 
-App-BatchRelease is the program `batch-release`.  In one run, it releases each
-Dist::Zilla distribution of a set of git checkouts whose work is not all on
-CPAN.  Read `script/batch-release` first (how a person uses it), then
+App-BatchRelease is the program `cpan-batch-release`.  In one run, it releases
+each Dist::Zilla distribution of a set of git checkouts whose work is not all
+on CPAN.  Read `script/cpan-batch-release` first (how a person uses it), then
 `lib/App/BatchRelease.pm` (the four steps of a run) and
 `lib/App/BatchRelease/State.pm` (when a distribution is due).
 
@@ -40,7 +40,7 @@ if you raise or lower the floor, change the profile as well as the `use` lines.
 
 | | |
 |---|---|
-| `perldoc batch-release` | what the program does, its options and its exit status |
+| `perldoc cpan-batch-release` | what the program does, its options and its exit status |
 | `perldoc App::BatchRelease` | the steps of a run, for a caller and for a test |
 | `perldoc App::BatchRelease::State` | when a distribution is due, and the source interface that App::Clod can implement too |
 | `perldoc App::BatchRelease::Release` | how the PAUSE credentials reach `[UploadToCPAN]` |

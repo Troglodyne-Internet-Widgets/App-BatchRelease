@@ -502,7 +502,7 @@ LIST
     is( [ $status, $warned ], [ 2, "Nobody can type the PAUSE credentials.\n" ], 'a run that cannot get the credentials stops with 2, before any release, and warns why' );
 
     # The usage comes from the POD of the program, which is $0 when it runs.
-    local $0 = Mojo::File->new( $Bin, q{..}, qw{script batch-release} )->to_string;
+    local $0 = Mojo::File->new( $Bin, q{..}, qw{script cpan-batch-release} )->to_string;
     ( $out, $err, $status ) = capture { App::BatchRelease->new->run() };
     is( [ $status, start( $err, "Name at least one checkout.\n\nUsage:" ) ], [ 2, "Name at least one checkout.\n\nUsage:" ], 'no checkout is a mistake in the arguments, which it explains, with the usage' );
     @WROTE = ();

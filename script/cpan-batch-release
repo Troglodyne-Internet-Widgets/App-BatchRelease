@@ -3,7 +3,7 @@ use 5.040;
 use warnings FATAL => 'all';
 use re '/aasx';
 
-# PODNAME: batch-release
+# PODNAME: cpan-batch-release
 # ABSTRACT: Release every Dist::Zilla distribution of a set of checkouts whose work is not all on CPAN
 
 use App::BatchRelease();
@@ -14,19 +14,19 @@ __END__
 
 =head1 SYNOPSIS
 
-    batch-release --author PAUSEID [--author PAUSEID]... [--dry-run]
-                  [--conformant-only] [--credentials] [--yes]
-                  [--skip-login-check] [--pull-latest] [--jobs N] CHECKOUT...
+    cpan-batch-release --author PAUSEID [--author PAUSEID]... [--dry-run]
+                       [--conformant-only] [--credentials] [--yes]
+                       [--skip-login-check] [--pull-latest] [--jobs N] CHECKOUT...
 
-    batch-release --author TESTER --dry-run ~/src/*
-    batch-release --author TESTER --dry-run --pull-latest ~/src/*
-    batch-release --author TESTER --conformant-only ~/src/*
+    cpan-batch-release --author TESTER --dry-run ~/src/*
+    cpan-batch-release --author TESTER --dry-run --pull-latest ~/src/*
+    cpan-batch-release --author TESTER --conformant-only ~/src/*
     printf 'username: %s\npassword: %s\n\n' "$PAUSE_USER" "$PAUSE_PASSWORD" \
-        | batch-release --author TESTER --credentials --yes ~/src/*
+        | cpan-batch-release --author TESTER --credentials --yes ~/src/*
 
 =head1 DESCRIPTION
 
-Each CHECKOUT is a directory.  For each one, C<batch-release> finds out
+Each CHECKOUT is a directory.  For each one, C<cpan-batch-release> finds out
 whether it is a Dist::Zilla distribution whose work is not all on CPAN, as
 L<App::BatchRelease::State> says, and releases all such distributions in one
 run, with C<dzil release> in each checkout.  It asks for the PAUSE username
