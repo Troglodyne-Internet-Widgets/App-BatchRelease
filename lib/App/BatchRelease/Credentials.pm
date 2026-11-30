@@ -31,7 +31,7 @@ file, puts them on a command line or in the environment.
 
 =head2 A BLOCK ON STANDARD INPUT
 
-A run that nobody watches cannot answer a prompt.  So, as trog-provisioner's
+A run that nobody watches cannot answer a prompt.  So, as C<trog-provisioner>'s
 C<Trog::Credentials> does, the caller can give the credentials on standard
 input, before anything runs, as a block of C<name: value> lines that ends at a
 blank line or at the end of the input:
@@ -51,7 +51,7 @@ every child inherits.  A file has to be created, given its mode and deleted,
 with no failure in between.  A pipe exists only while the two ends talk.
 
 Nothing reads the block until something calls L</load>, which the option
-C<--credentials> of C<batch-release> does.  A read that nobody asked for
+C<--credentials> of C<cpan-batch-release> does.  A read that nobody asked for
 hangs when the caller has nothing to give and never closes its end.
 
 =attr username
