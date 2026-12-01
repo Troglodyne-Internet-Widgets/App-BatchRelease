@@ -116,13 +116,11 @@ sub releases ( $self, $dist ) {
 
 C<($dist)>.
 
-Returns a list of strings, the version of each of L</releases>, newest first.
+Returns an ArrayRef[Str], the version of each of L</releases>, newest first.
+It counts a release that is on BackPAN only, because PAUSE never takes that
+version of the distribution again.
 
-    my @versions = $cpan->versions('Foo-Bar');
-
-It counts a
-release that is on BackPAN only, because PAUSE never takes that version of
-the distribution again.
+    my $versions = $cpan->versions('Foo-Bar');
 
 =cut
 
