@@ -390,6 +390,73 @@ subtest release_all => sub {
     is( \%options, { stdin => $tty->filename }, 'when the credentials came on standard input, each release reads its questions from the terminal' );
 };
 
+subtest check_all => sub {
+    my ( @tested, %lib, %fails );
+    my $builds = File::Temp->newdir;
+    my %built;
+    for my $name (qw{Test-Base Test-App Test-Top Test-Other}) {
+        $built{$name} = Mojo::File->new( $builds, $name )->make_path->to_string;
+    }
+    my $mock = Test::MockModule->new('App::BatchRelease::Release')->redefine(
+        test => sub ( $root, %options ) {
+            my $name = Mojo::File->new($root)->basename;
+            push @tested, $name;
+            $lib{$name} = $options{lib};
+            return { error => $fails{$name}, built => $built{$name} };
+        }
+    );
+    my $plan = {
+        release => [
+            { name => 'Test-Base',  path => '/bogus/Test-Base',  needs => [] },
+            { name => 'Test-App',   path => '/bogus/Test-App',   needs => ['Test-Base'] },
+            { name => 'Test-Top',   path => '/bogus/Test-Top',   needs => ['Test-App'] },
+            { name => 'Test-Other', path => '/bogus/Test-Other', needs => [] },
+        ],
+        skipped => [ { path => '/bogus/plain', skip => 'no dist.ini, so it is not a Dist::Zilla distribution' } ],
+    };
+
+    my ( $out, undef, $checked ) = capture { App::BatchRelease->new->check_all($plan) };
+    is( \@tested, [qw{Test-Base Test-App Test-Top Test-Other}], 'each is tested, in the order of the plan' );
+    is(
+        \%lib,
+        { 'Test-Base' => undef, 'Test-App' => ["$built{'Test-Base'}/lib"], 'Test-Top' => [ "$built{'Test-App'}/lib", "$built{'Test-Base'}/lib" ], 'Test-Other' => undef },
+        'each gets the lib of the test build of what it requires of the batch, directly or not'
+    );
+    is( $checked,                                                        $plan,                                            'all pass: the plan is as it was' );
+    is( [ grep { -e $built{$_} } sort keys %built ],                     [],                                               'and each build that passed is removed' );
+    is( start( $out, "\n== Testing Test-Base from /bogus/Test-Base\n" ), "\n== Testing Test-Base from /bogus/Test-Base\n", 'each test run is announced before its output' );
+
+    @tested = ();
+    for my $path ( values %built ) {
+        Mojo::File->new($path)->make_path;
+    }
+    $fails{'Test-App'} = 'the release tests exited 1';
+    ( undef, undef, $checked ) = capture { App::BatchRelease->new->check_all($plan) };
+    is( \@tested,                                        [qw{Test-Base Test-App Test-Other}], 'release tests that fail stop the tests of what requires it, and the rest go on' );
+    is( [ map { $_->{name} } @{ $checked->{release} } ], [qw{Test-Base Test-Other}],          'to release: those whose release tests passed' );
+    is(
+        [ map { $_->{skip} } @{ $checked->{skipped} } ],
+        [ 'no dist.ini, so it is not a Dist::Zilla distribution', 'its release tests failed: the release tests exited 1', 'requires Test-App, which failed' ],
+        'skipped: those of the plan, then the one whose release tests failed, then what requires it, each with why'
+    );
+    ok( -e $built{'Test-App'}, 'the build of the one that failed stays, for a person to look at' );
+
+    @tested = ();
+    my @pulled = map { +{ %$_, defined $_->{needs}[0] ? () : ( pull => 'fast-forward 2 commits' ) } } @{ $plan->{release} }[ 0, 1 ];
+    ( undef, undef, $checked ) = capture { App::BatchRelease->new->check_all( { release => \@pulled, skipped => [] } ) };
+    is( \@tested,                                            [],                                                                                   'a dry run tests no work tree that a pull would change, nor what requires it' );
+    is( [ map { $_->{untested} } @{ $checked->{release} } ], [ 'the pull comes first', 'it requires Test-Base, whose release tests did not run' ], 'and keeps them in the list, each with why its tests did not run' );
+
+    my %options;
+    $mock->redefine( test => sub ( $root, %given ) { %options = %given; return { error => undef, built => undef } } );
+    my $app = App::BatchRelease->new;
+    $app->credentials->from_stdin(1);
+    my $tty = File::Temp->new;
+    local $App::BatchRelease::Prompt::TERMINAL = $tty->filename;
+    capture { $app->check_all( { release => [ { name => 'Test-Base', path => '/bogus/Test-Base', needs => [] } ], skipped => [] } ) };
+    is( \%options, { stdin => $tty->filename }, 'when the credentials came on standard input, each test run reads its questions from the terminal' );
+};
+
 subtest confirm => sub {
     my ( @asked, $answer, $interactive );
     my $prompt = Test::MockModule->new('App::BatchRelease::Prompt');
@@ -419,7 +486,9 @@ subtest confirm => sub {
 subtest run => sub {
     app_requires_base();
     my ( @released, @calls );
-    my $release     = Test::MockModule->new('App::BatchRelease::Release')->redefine( release => sub ( $root, $credentials, %options ) { push @released, [ Mojo::File->new($root)->basename, $credentials->password ]; return { error => undef, built => undef } } );
+    my $release = Test::MockModule->new('App::BatchRelease::Release')->redefine( release => sub ( $root, $credentials, %options ) { push @released, [ Mojo::File->new($root)->basename, $credentials->password ]; return { error => undef, built => undef } } );
+    $release->redefine( test => sub ( $root, %options ) { push @calls, 'test'; return { error => undef, built => undef } } );
+    my $testing     = "\n== Testing Test-Base from $dir{'Test-Base'}\n\n== Testing Test-App from $dir{'Test-App'}\n";
     my $credentials = Test::MockModule->new('App::BatchRelease::Credentials');
     $credentials->redefine( load             => sub ( $self, $fh = undef ) { push @calls, 'load';  return $self->from_stdin(1) } );
     $credentials->redefine( ask              => sub ($self) { push @calls, 'ask';                  return $self->username('TESTER')->password('hunter2') } );
@@ -438,12 +507,13 @@ Skipped:
 LIST
 
     my ( $out, $err, $status ) = capture { App::BatchRelease->new->run( qw{--author tester}, '--dry-run', '--credentials', @paths ) };
-    is( [ $status, $out ], [ 0, "Would release, $list" ], 'a dry run lists what it would release, in order, with the state and the requirements of each, and what it would skip, with why, and exits 0' );
-    is( [ \@released, \@calls ], [ [], [] ], 'and releases nothing, reads no credentials and asks nothing, even with --credentials' );
+    is( [ $status, $out ], [ 0, "${testing}Would release, $list" ], 'a dry run runs the release tests of each, in order, then lists what it would release, in order, with the state and the requirements of each, and what it would skip, with why, and exits 0' );
+    is( [ \@released, \@calls ], [ [], [qw{test test}] ], 'and releases nothing, reads no credentials and asks nothing, even with --credentials' );
 
+    @calls = ();
     ( $out, $err, $status ) = capture { App::BatchRelease->new->run( qw{--author tester}, '--credentials', @paths ) };
     is( $status,    0,                                                         'a run where all went well exits 0' );
-    is( \@calls,    [qw{load confirm ask check}],                              'the credentials block is read first, then the list is confirmed, then the credentials are asked for and checked, all before the first release' );
+    is( \@calls,    [qw{load test test confirm ask check}],                    'the credentials block is read first, then the release tests run, then the list is confirmed, then the credentials are asked for and checked, all before the first release' );
     is( \@released, [ [ 'Test-Base', 'hunter2' ], [ 'Test-App', 'hunter2' ] ], 'each release, in order, with the same credentials' );
     my $summary = <<"SUMMARY";
 
@@ -455,18 +525,36 @@ Skipped (1):
   Test-Other ($dir{'Test-Other'}): released: CPAN has 0.010, and the default branch has nothing after its tag
 Failed (0):
 SUMMARY
-    is( $out, "To release, $list\n== Releasing Test-Base from $dir{'Test-Base'}\n\n== Releasing Test-App from $dir{'Test-App'}\n$summary", 'the list, each release, then the summary' );
+    is( $out, "${testing}To release, $list\n== Releasing Test-Base from $dir{'Test-Base'}\n\n== Releasing Test-App from $dir{'Test-App'}\n$summary", 'the release tests, the list, each release, then the summary' );
 
     ( @calls, @released ) = ();
     $confirmed = 0;
     ( $out, $err, $status ) = capture { App::BatchRelease->new->run( qw{--author tester}, @paths ) };
-    is( [ $status, \@calls, \@released ], [ 0, ['confirm'], [] ],                       'not confirmed: nothing is asked or released' );
-    is( $out,                             "To release, ${list}Nothing was released.\n", 'and it says so' );
+    is( [ $status, \@calls, \@released ], [ 0, [qw{test test confirm}], [] ],                     'not confirmed: nothing is asked or released' );
+    is( $out,                             "${testing}To release, ${list}Nothing was released.\n", 'and it says so' );
 
     @calls = ();
     $release->redefine( release => sub ( $root, $credentials, %options ) { return { error => 'the release exited 1', built => undef } } );
     ( $out, $err, $status ) = capture { App::BatchRelease->new->run( qw{--author tester}, '--yes', '--skip-login-check', @paths ) };
-    is( [ $status, \@calls ], [ 1, ['ask'] ], 'with --yes nothing is confirmed, with --skip-login-check nothing is checked, and a failure exits 1' );
+    is( [ $status, \@calls ], [ 1, [qw{test test ask}] ], 'with --yes nothing is confirmed, with --skip-login-check nothing is checked, and a failure exits 1' );
+
+    @calls = ();
+    $release->redefine( test => sub ( $root, %options ) { push @calls, 'test'; return { error => 'the release tests exited 1', built => undef } } );
+    ( $out, $err, $status ) = capture { App::BatchRelease->new->run( qw{--author tester}, @paths ) };
+    is( [ $status, \@calls ], [ 0, ['test'] ], 'release tests that fail: the batch has nothing left, so nothing is confirmed, asked or released, and that is no failure' );
+    is(
+        $out, <<"LIST",
+
+== Testing Test-Base from $dir{'Test-Base'}
+Nothing to release.
+Skipped:
+  Test-Other ($dir{'Test-Other'}): released: CPAN has 0.010, and the default branch has nothing after its tag
+  Test-Base ($dir{'Test-Base'}): its release tests failed: the release tests exited 1
+  Test-App ($dir{'Test-App'}): requires Test-Base, which failed
+LIST
+        'it lists the one whose release tests failed, and the one that requires it, with why'
+    );
+    $release->redefine( test => sub ( $root, %options ) { push @calls, 'test'; return { error => undef, built => undef } } );
 
     ( $out, $err, $status ) = capture { App::BatchRelease->new->run( qw{--author tester}, "$dir{'Test-Other'}" ) };
     is( start( $out, "Nothing to release.\n" ), "Nothing to release.\n", 'nothing due: it says so' );
@@ -482,15 +570,15 @@ SUMMARY
         [
             0, <<"LIST"
 Would release, in this order:
-  1. Test-Base 0.002: not uploaded, CPAN has 0.001; would fast-forward 2 commits first
+  1. Test-Base 0.002: not uploaded, CPAN has 0.001; would fast-forward 2 commits first; its release tests did not run: the pull comes first
        $dir{'Test-Base'}
-  2. Test-App 1.000: never released; after Test-Base
+  2. Test-App 1.000: never released; after Test-Base; its release tests did not run: it requires Test-Base, whose release tests did not run
        $dir{'Test-App'}
 Skipped:
   Test-Other ($dir{'Test-Other'}): released: CPAN has 0.010, and the default branch has nothing after its tag; would check out main first
 LIST
         ],
-        '--dry-run --pull-latest says what each pull would do, of those to release and of those to skip'
+        '--dry-run --pull-latest says what each pull would do, of those to release and of those to skip, and runs no release tests on a work tree that the pull would change, nor of what requires it'
     );
     is( \@WROTE, [ ('fetch origin') x 3 ], 'and only fetches' );
     $git{$_} = {} for "$dir{'Test-Base'}", "$dir{'Test-Other'}";

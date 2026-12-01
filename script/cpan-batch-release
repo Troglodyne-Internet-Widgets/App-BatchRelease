@@ -30,7 +30,7 @@ Each CHECKOUT is a directory.  For each one, C<cpan-batch-release> finds out
 whether it is a Dist::Zilla distribution whose work is not all on CPAN, as
 L<App::BatchRelease::State> says, and releases all such distributions in one
 run, with C<dzil release> in each checkout.  It asks for the PAUSE username
-and password once, before the first build, and uses them for every upload.
+and password once, before the first release, and uses them for every upload.
 
 It looks at each checkout first.  It fetches each one, and changes no work
 tree while it looks, unless C<--pull-latest> tells it to:
@@ -91,8 +91,17 @@ when it is not in full conformance, as L<Dist::Conformance> defines it.
 Then it prints the distributions to release, in an order where each comes
 after the ones of the batch that it requires, and the ones it skips, each with
 the reason.  The requirements come from the code, F<dist.ini> and
-F<prereqs.yml>, without a build; see L<App::BatchRelease::Prereqs>.  A dry
-run stops here.
+F<prereqs.yml>, without a build; see L<App::BatchRelease::Prereqs>.
+
+Before it prints them, it runs the release tests of each distribution to
+release, in that order, as C<dzil test --release> does, whether or not its
+F<dist.ini> loads C<[TestRelease]>.  Each test run gets the F<lib/> of the
+test build of each distribution of the batch that it requires.  A
+distribution whose release tests fail is skipped, with the reason, and so is
+each one that requires it.  The output of each test run shows as it runs.
+When all have run, it removes the build of each one that passed, and keeps
+the build of each one that failed under F<.build/> of its checkout.  A dry run
+runs the release tests too, and then stops after the list.
 
 Else it asks for confirmation, then for the PAUSE username and password, and
 checks them with PAUSE.  Then it releases the distributions, one at a time, in
@@ -115,9 +124,13 @@ another author is a fork, and is skipped.
 =item --dry-run, -n
 
 Prints what it would release, in order, with the state of each, and what it
-would skip, and stops.  It builds, tags, commits and uploads nothing, reads
-nothing from standard input and asks for nothing.  It still fetches.  With
-C<--pull-latest>, it changes no checkout, and says what the pull would do.
+would skip, and stops.  It tags, commits and uploads nothing, reads nothing
+from standard input and asks for nothing.  It still fetches, and runs the
+release tests, which build each distribution.  With C<--pull-latest>, it
+changes no checkout, and says what the pull would do.  It does not run the
+release tests of a distribution that the pull would change, nor of one that
+requires it, because the work tree is not yet the one that would be
+released.  The list says so.
 
 =item --pull-latest
 

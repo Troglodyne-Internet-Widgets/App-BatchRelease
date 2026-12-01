@@ -46,7 +46,7 @@ INI
     return $dir;
 }
 
-subtest 'dzil_release' => sub {
+subtest 'dzil' => sub {
     my %uploaded;
 
     # Mocked through the symbol table, which these immutable Moose classes allow
@@ -61,7 +61,7 @@ subtest 'dzil_release' => sub {
     my $cwd = Cwd::getcwd();
     my $built;
     my $done = eval {
-        capture { $built = App::BatchRelease::Release::dzil_release( "$dir", $credentials ) };
+        capture { $built = App::BatchRelease::Release::dzil( "$dir", $credentials, 'release' ) };
         1;
     };
     my $error = $@;
@@ -72,6 +72,30 @@ subtest 'dzil_release' => sub {
     is( [ @uploaded{qw{user password}} ], [qw{TESTER hunter2}], 'the upload got the username and password of this program, whatever stash dist.ini names' );
     like( $uploaded{archive}, qr{Test-Dist-0[.]001[.]tar[.]gz\z}, 'and the archive of the build' );
     is( $prompted, 0, 'nothing was asked' );
+
+    # The test of the throwaway distribution passes only under RELEASE_TESTING.
+    my $tested = distribution("[MakeMaker]\n");
+    my $t      = Mojo::File->new( $tested, 't' )->make_path;
+    $t->child('release.t')->spew(qq{print \$ENV{RELEASE_TESTING} ? "1..1\\nok 1\\n" : "1..1\\nnot ok 1\\n";\n});
+    my $kept;
+    $done = eval {
+        capture { $kept = App::BatchRelease::Release::dzil( "$tested", undef, qw{test --release --keep-build-dir} ) };
+        1;
+    };
+    $error = $@;
+    chdir $cwd                                                                                              or die "chdir $cwd: $!";
+    ok( $done, 'with no credentials, dzil test --release ran, and its tests passed under RELEASE_TESTING' ) or diag $error;
+    my $root = Mojo::File->new($tested)->realpath->to_string;
+    is( Mojo::File->new($kept)->dirname->to_string, "$root/.build", 'and it returns the build under .build of the checkout' );
+    ok( -e "$kept/lib/Test/Dist.pm", 'which it kept after the tests passed' );
+
+    $t->child('release.t')->spew(qq{print "1..1\\nnot ok 1\\n";\n});
+    $done = eval {
+        capture { App::BatchRelease::Release::dzil( "$tested", undef, qw{test --release --keep-build-dir} ) };
+        1;
+    };
+    chdir $cwd or die "chdir $cwd: $!";
+    ok( !$done, 'release tests that fail make it die' );
 };
 
 subtest hand_credentials => sub {
@@ -87,10 +111,11 @@ subtest hand_credentials => sub {
 subtest release => sub {
     my $outcome;
     my $mock = Test::MockModule->new('App::BatchRelease::Release')->redefine(
-        dzil_release => sub ( $root, $given ) {
+        dzil => sub ( $root, $given, @command ) {
             die "the build broke\n" if $root eq '/bogus/broken';
             kill 'KILL', $$ if $root eq '/bogus/killed';
             die "the child did not get the credentials\n" if $given->password ne 'hunter2';
+            die "the child ran dzil @command\n"           if "@command" ne 'release';
             return '/bogus/fine/Test-Dist-0.001';
         }
     );
@@ -105,15 +130,33 @@ subtest release => sub {
     my $tty = File::Temp->new;
     print {$tty} "typed\n";
     close $tty or die "close: $!";
-    $mock->redefine( dzil_release => sub ( $root, $given ) { die "stdin was not the terminal\n" if <STDIN> ne "typed\n"; return } );
+    $mock->redefine( dzil => sub ( $root, $given, @command ) { die "stdin was not the terminal\n" if <STDIN> ne "typed\n"; return } );
     ( $out, $err ) = capture { $outcome = App::BatchRelease::Release::release( '/bogus/fine', $credentials, stdin => $tty->filename ) };
     is( $outcome, { error => undef, built => undef }, 'with stdin, the child reads its questions from there' ) or diag $err;
 
     local $ENV{PERL5LIB} = '/bogus/before';
-    $mock->redefine( dzil_release => sub ( $root, $given ) { die "PERL5LIB is $ENV{PERL5LIB}\n" if $ENV{PERL5LIB} ne '/bogus/one/lib:/bogus/two/lib:/bogus/before'; return } );
+    $mock->redefine( dzil => sub ( $root, $given, @command ) { die "PERL5LIB is $ENV{PERL5LIB}\n" if $ENV{PERL5LIB} ne '/bogus/one/lib:/bogus/two/lib:/bogus/before'; return } );
     ( $out, $err ) = capture { $outcome = App::BatchRelease::Release::release( '/bogus/fine', $credentials, lib => [qw{/bogus/one/lib /bogus/two/lib}] ) };
     is( $outcome->{error}, undef,           'with lib, the child puts the directories at the front of PERL5LIB, for the tests of the release' ) or diag $err;
     is( $ENV{PERL5LIB},    '/bogus/before', 'and the parent keeps its own' );
+};
+
+subtest test => sub {
+    my $outcome;
+    my $mock = Test::MockModule->new('App::BatchRelease::Release')->redefine(
+        dzil => sub ( $root, $given, @command ) {
+            die "the tests broke\n"             if $root eq '/bogus/broken';
+            die "the child got credentials\n"   if defined $given;
+            die "the child ran dzil @command\n" if "@command" ne 'test --release --keep-build-dir';
+            die "PERL5LIB is $ENV{PERL5LIB}\n"  if ( $ENV{PERL5LIB} // q{} ) !~ m{\A/bogus/one/lib\b};
+            return '/bogus/fine/.build/abc';
+        }
+    );
+    my ( $out, $err ) = capture { $outcome = App::BatchRelease::Release::test( '/bogus/fine', lib => ['/bogus/one/lib'] ) };
+    is( $outcome, { error => undef, built => '/bogus/fine/.build/abc' }, 'release tests that pass in the child: no error, and the build that dzil test --release --keep-build-dir kept, run with the lib and without credentials' ) or diag $err;
+    ( $out, $err ) = capture { $outcome = App::BatchRelease::Release::test( '/bogus/broken', lib => ['/bogus/one/lib'] ) };
+    is( $outcome, { error => 'the release tests exited 1', built => undef },      'release tests that fail say so' );
+    is( $err,     "The release tests of /bogus/broken failed: the tests broke\n", 'and the child printed why' );
 };
 
 done_testing;
