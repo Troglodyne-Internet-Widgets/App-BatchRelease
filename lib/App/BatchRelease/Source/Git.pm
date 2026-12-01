@@ -83,10 +83,16 @@ our @GIT = ('git');
 
 =method git
 
-C<(@args)>.  Runs git with C<@args> in L</root>.  In list context, the exit
-status and the standard output; in scalar context, the standard output, and
-it dies with the standard error when git exits with a status other than 0.
-Standard input is empty.
+C<(@args)>.  Runs git with C<@args> in L</root>.  Standard input is empty.
+
+Returns a string, the standard output.  In list context, it returns the exit
+status and the standard output.
+
+    my $head = $source->git(qw{rev-parse HEAD});
+    my ( $status, $out ) = $source->git(qw{symbolic-ref --quiet HEAD});
+
+In scalar context, it dies with the standard error when git exits with a
+status other than 0.
 
 =cut
 
@@ -104,8 +110,10 @@ sub git ( $self, @args ) {
 
 =method is_checkout
 
-True when L</root> is the top of the work tree of a git repository, and not
-a directory inside one or no repository at all.
+Returns an integer: 1 when L</root> is the top of the work tree of a git
+repository, and 0 for a directory inside one or no repository at all.
+
+    die "not a checkout\n" if !$source->is_checkout;
 
 =cut
 
@@ -118,8 +126,12 @@ sub is_checkout ($self) {
 
 =method tip
 
-C<($branch)>.  The ref that stands for the branch C<$branch>: the one that
+C<($branch)>.
+
+Returns a string, the ref that stands for the branch C<$branch>: the one that
 L</tips> gives, else C<refs/heads/$branch>.
+
+    my $ref = $source->tip('main');    # refs/heads/main
 
 =cut
 
@@ -129,8 +141,14 @@ sub tip ( $self, $branch ) {
 
 =method file
 
-C<($path)>.  The content of the file at C<$path> on the default branch, or
-undef when it is not there.  It reads the commit at the L</tip> of the
+C<($path)>.
+
+Returns a string or undef: the content of the file at C<$path> on the default
+branch, or undef when it is not there.
+
+    my $ini = $source->file('dist.ini');
+
+It reads the commit at the L</tip> of the
 branch, not the work tree, as a forge would.
 
 =cut
@@ -144,10 +162,14 @@ sub file ( $self, $path ) {
 
 =method default_branch
 
-The name of the default branch: the branch that F<refs/remotes/origin/HEAD>
-points at, the one that C<git clone> sets.  Without it, C<main> or else
-C<master>, if a local branch has that name.  It dies when none of these is
-there.  Memoized for the object.
+Returns a string, the name of the default branch: the branch that
+F<refs/remotes/origin/HEAD> points at, the one that C<git clone> sets.
+Without it, C<main> or else C<master>, if a local branch has that name.
+Memoized for the object.
+
+    my $branch = $source->default_branch;
+
+It dies when none of these is there.
 
 =cut
 
@@ -167,9 +189,13 @@ sub default_branch ($self) {
 
 =method compare
 
-C<($tag, $branch)>.  As C<compare> in L<App::BatchRelease::State/THE SOURCE>: undef when the tag
-does not exist, else C<ahead_by> and every one of C<commits>, each with an
-undef C<url>.  The branch is read at its L</tip>.
+C<($tag, $branch)>.  As C<compare> in L<App::BatchRelease::State/THE SOURCE>.
+The branch is read at its L</tip>.
+
+Returns a HashRef or undef: undef when the tag does not exist, else
+C<ahead_by> and every one of C<commits>, each with an undef C<url>.
+
+    my $compared = $source->compare( '0.004', 'main' );
 
 =cut
 
@@ -182,7 +208,9 @@ sub compare ( $self, $tag, $branch ) {
 
 =method tags
 
-The name of every tag.
+Returns a list of strings, the name of every tag.
+
+    my @tags = $source->tags;
 
 =cut
 
@@ -192,7 +220,10 @@ sub tags ($self) {
 
 =method current_branch
 
-The branch that is checked out, or undef when the head is detached.
+Returns a string or undef: the branch that is checked out, or undef when the
+head is detached.
+
+    my $branch = $source->current_branch // 'a detached head';
 
 =cut
 
@@ -205,8 +236,10 @@ sub current_branch ($self) {
 
 =method changes
 
-Each path that C<git status> reports as changed or untracked, as it reports
-it.  None for a clean work tree.
+Returns a list of strings, each path that C<git status> reports as changed or
+untracked, as it reports it.  None for a clean work tree.
+
+    my @changes = $source->changes;
 
 =cut
 
@@ -216,8 +249,12 @@ sub changes ($self) {
 
 =method upstream
 
-C<($branch)>.  The upstream of the local branch C<$branch>, as a hash
-reference of C<ref>, its full name, such as C<refs/remotes/origin/main>,
+C<($branch)>.
+
+    my $upstream = $source->upstream('main');
+
+Returns a HashRef or undef, the upstream of the local branch C<$branch>: a
+hash reference of C<ref>, its full name, such as C<refs/remotes/origin/main>,
 C<name>, its short name, such as C<origin/main>, and C<remote>, the remote
 that L</fetch> fetches for it, which is C<.> for an upstream that is a local
 branch.  Undef when the branch has no upstream.
@@ -234,10 +271,16 @@ sub upstream ( $self, $branch ) {
 
 =method divergence
 
-C<($branch, $ref)>.  Two counts: the commits of the local branch C<$branch>
+C<($branch, $ref)>.
+
+Returns a list of two integers: the commits of the local branch C<$branch>
 that C<$ref> does not have, which is how far the branch is ahead of it, and
 the commits of C<$ref> that the branch does not have, which is how far it is
 behind.
+
+    my ( $ahead, $behind ) = $source->divergence( 'main', 'refs/remotes/origin/main' );
+
+It dies when git fails, or when C<git rev-list> gives no counts.
 
 =cut
 
@@ -252,7 +295,13 @@ sub divergence ( $self, $branch, $ref ) {
 
 C<($remote)>.  Writes.  Fetches the remote C<$remote>, as C<git fetch> does.
 It changes the refs of the remote and the tags, and no local branch or work
-tree.  It dies with the standard error of git when git fails.
+tree.
+
+Returns nothing.
+
+    $source->fetch('origin');
+
+It dies with the standard error of git when git fails.
 
 =cut
 
@@ -264,7 +313,13 @@ sub fetch ( $self, $remote ) {
 
 =method switch
 
-C<($branch)>.  Writes.  Checks out the local branch C<$branch>.  Git refuses
+C<($branch)>.  Writes.  Checks out the local branch C<$branch>.
+
+Returns nothing.
+
+    $source->switch('main');
+
+Git refuses
 when that would overwrite a change in the work tree, and then this dies with
 its standard error.
 
@@ -279,8 +334,13 @@ sub switch ( $self, $branch ) {
 
 Writes.  Brings the branch that is checked out up to its upstream with
 C<git pull --ff-only>: a fast-forward, or nothing.  It passes C<--no-rebase>
-too, so that a C<pull.rebase> in the configuration cannot make it rebase.  It
-dies with the standard error of git when git fails, as when the branch cannot
+too, so that a C<pull.rebase> in the configuration cannot make it rebase.
+
+Returns nothing.
+
+    $source->pull;
+
+It dies with the standard error of git when git fails, as when the branch cannot
 fast-forward.
 
 =cut

@@ -27,7 +27,7 @@ the C<[UploadToCPAN]> plugins of the distribution get the PAUSE username and
 password from this program, so none of them asks for them, and none reads
 F<~/.pause>.
 
-=head2 HOW THE CREDENTIALS REACH UPLOADTOCPAN
+=head2 HOW THE CREDENTIALS REACH THE UPLOAD PLUGIN
 
 L<Dist::Zilla::Plugin::UploadToCPAN> takes its C<username> and C<password>
 from the first of: its C<credentials_stash>, default C<%PAUSE>, as
@@ -52,11 +52,17 @@ directory or the environment, takes only its own process with it.
 =func release
 
 C<($root, $credentials, %options)>.  Releases the distribution in the
-checkout C<$root>, in a child process, and waits for it.  Returns a hash
-reference of C<error>, undef when the release succeeded, else the reason
-that it failed, and C<built>, the directory of the build that the child
-released, when it got that far.  The output of the release goes to the
-standard output and the standard error of this program.
+checkout C<$root>, in a child process, and waits for it.  The output of the
+release goes to the standard output and the standard error of this program.
+
+Returns a HashRef of C<error>, undef when the release succeeded, else the
+reason that it failed, and C<built>, the directory of the build that the
+child released, when it got that far.
+
+    my $outcome = App::BatchRelease::Release::release( '/bogus/Foo-Bar', $credentials, lib => ['/bogus/Foo-Baz/.build/lib'] );
+
+The child exits through L</child>, with C<POSIX::_exit>, and never returns
+from this call.  This process returns.
 
 With C<< stdin => PATH >>, the child reads its standard input from C<PATH>,
 for the questions that the plugins of the distribution ask, such as
@@ -98,9 +104,13 @@ C<($root, $credentials, $report, %options)>, as L</release> takes them, and
 the handle C<$report> to the parent.  The body of the child process: runs
 L</dzil_release>, writes the directory of the build to C<$report>, and ends
 the process, with status 0 when it succeeded and 1 when it died, after it
-prints the error.  It ends with C<POSIX::_exit>, so that no C<END> block and
-no destructor of an object of the parent, such as a temporary file, runs in
-the child.
+prints the error.
+
+Returns nothing, because it exits with C<POSIX::_exit>, so that no C<END>
+block and no destructor of an object of the parent, such as a temporary file,
+runs in the child.
+
+    child( $root, $credentials, $write, %options ) if !$pid;
 
 =cut
 
@@ -127,9 +137,14 @@ sub child ( $root, $credentials, $report, %options ) {    ## no critic (Subrouti
 
 C<($root, $credentials)>.  Changes to C<$root> and runs the release there,
 in this process, as C<dzil release> does, after it hands the credentials to
-the Dist::Zilla object through L</hand_credentials>.  Returns the absolute
-path of the directory of the build, or undef when Dist::Zilla does not say.
-Dies as the release dies.
+the Dist::Zilla object through L</hand_credentials>.
+
+Returns a string or undef: the absolute path of the directory of the build, or
+undef when Dist::Zilla does not say.
+
+    my $built = dzil_release( '/bogus/Foo-Bar', $credentials );
+
+It dies as the release dies.
 
 =cut
 
@@ -149,7 +164,11 @@ sub dzil_release ( $root, $credentials ) {
 C<($zilla, $credentials)>.  Sets the C<username> and C<password> of every
 plugin of the Dist::Zilla object C<$zilla> that is an
 L<Dist::Zilla::Plugin::UploadToCPAN>, from C<$credentials>, an
-L<App::BatchRelease::Credentials>.  Returns the count of such plugins.
+L<App::BatchRelease::Credentials>.
+
+Returns an integer, the count of such plugins.
+
+    my $count = hand_credentials( $zilla, $credentials );
 
 =cut
 

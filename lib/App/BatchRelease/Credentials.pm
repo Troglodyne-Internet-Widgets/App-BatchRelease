@@ -82,7 +82,13 @@ our $PAUSE_LOGIN = 'https://pause.perl.org/pause/authenquery';
 =method load
 
 C<($fh)>.  Reads the block from C<$fh>, default standard input, and keeps each
-value under its name.  Returns the object.  It dies when a line is not
+value under its name.
+
+Returns an App::BatchRelease::Credentials object, this one.
+
+    $credentials->load( \*STDIN );
+
+It dies when a line is not
 C<name: value>, or names something other than C<username> or C<password>.
 
 =cut
@@ -106,8 +112,13 @@ my sub filled ($value) { return ( $value // q{} ) ne q{} }
 =method ask
 
 Asks for the username, and then for the password, masked, unless each is
-already there.  If L</from_stdin>, it asks at F</dev/tty>.  Returns the
-object.  It dies when the input ends before an answer, when an answer is
+already there.  If L</from_stdin>, it asks at F</dev/tty>.
+
+Returns an App::BatchRelease::Credentials object, this one.
+
+    $credentials->ask;
+
+It dies when the input ends before an answer, when an answer is
 empty, because PAUSE takes no empty username or password, and when nobody can
 answer: when standard input is not a terminal and the block was not read, or
 there is no terminal.
@@ -135,8 +146,13 @@ sub ask ($self) {
 
 =func typed
 
-C<($answer, $what)>.  The string of an answer of
-L<App::BatchRelease::Prompt/ask>.  It dies, naming C<$what>, when no line
+C<($answer, $what)>.
+
+Returns a string, the text of an answer of L<App::BatchRelease::Prompt/ask>.
+
+    my $username = typed( App::BatchRelease::Prompt::ask('PAUSE username:'), 'username' );
+
+It dies, naming C<$what>, when no line
 arrived or the line is empty.
 
 =cut
@@ -151,11 +167,15 @@ sub typed ( $answer, $what ) {
 =method check_with_pause
 
 C<($ua)>, default a new L<Mojo::UserAgent>.  Logs in to PAUSE at
-C<$PAUSE_LOGIN> with the credentials, and changes nothing there.  Returns 1
-when PAUSE takes them.  It dies when PAUSE answers 401, so that a mistyped
-password stops the run before the first build, rather than after each build
-of the batch.  It warns and returns 0 when PAUSE gives no answer or another
-error, because the uploads may still work.
+C<$PAUSE_LOGIN> with the credentials, and changes nothing there.
+
+Returns an integer: 1 when PAUSE takes them, and 0, after a warning, when
+PAUSE gives no answer or another error, because the uploads can still work.
+
+    $credentials->check_with_pause;
+
+It dies when PAUSE answers 401, so that a mistyped password stops the run
+before the first build, rather than after each build of the batch.
 
 =cut
 

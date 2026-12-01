@@ -58,7 +58,13 @@ has retry_delay => 1;
 
 =method get
 
-C<($path)>.  The decoded JSON of the answer.  When no answer comes, such as
+C<($path)>.
+
+Returns a HashRef, the decoded JSON of the answer.
+
+    my $release = $cpan->get('/release/Foo-Bar');
+
+When no answer comes, such as
 after a connect timeout, it sends the request again, up to L</attempts> in
 all, and then dies with "no response" and the transport error.  For an answer
 of 400 or more it does not send again, and dies with the status and the
@@ -90,11 +96,15 @@ has releases_of => sub { {} };
 
 =method releases
 
-C<($dist)>.  Each release of the distribution, newest first, as MetaCPAN
-gives it: a hash reference with C<version>, C<author>, C<status> and more.
-That includes a release that was deleted from CPAN and is on BackPAN only.  A
-distribution that MetaCPAN does not know has none.  It asks once for each
-distribution, as L</releases_of> says, and an error is not kept.
+C<($dist)>.
+
+Returns an ArrayRef[HashRef], each release of the distribution, newest first,
+as MetaCPAN gives it: a hash reference with C<version>, C<author>, C<status>
+and more.  That includes a release that was deleted from CPAN and is on
+BackPAN only.  A distribution that MetaCPAN does not know has none.  It asks
+once for each distribution, as L</releases_of> says, and an error is not kept.
+
+    my $releases = $cpan->releases('Foo-Bar');
 
 =cut
 
@@ -104,7 +114,13 @@ sub releases ( $self, $dist ) {
 
 =method versions
 
-C<($dist)>.  The version of each of L</releases>, newest first.  It counts a
+C<($dist)>.
+
+Returns a list of strings, the version of each of L</releases>, newest first.
+
+    my @versions = $cpan->versions('Foo-Bar');
+
+It counts a
 release that is on BackPAN only, because PAUSE never takes that version of
 the distribution again.
 
@@ -116,8 +132,12 @@ sub versions ( $self, $dist ) {
 
 =method latest_author
 
-C<($dist)>.  The PAUSE ID that uploaded the newest of L</releases>.  Undef
-when the distribution has no release.
+C<($dist)>.
+
+Returns a string or undef: the PAUSE ID that uploaded the newest of
+L</releases>, or undef when the distribution has no release.
+
+    my $author = $cpan->latest_author('Foo-Bar');
 
 =cut
 

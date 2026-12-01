@@ -78,9 +78,13 @@ L<App::BatchRelease::MetaCPAN/versions> does.
 
 =func release_state
 
-C<($source, $cpan)>.  Undef when the source has no F<dist.ini>.  Else a hash
-reference of C<repo>, the C<id> of the source, C<name> and C<version>, and
-C<state>, one of:
+C<($source, $cpan)>.
+
+    my $state = App::BatchRelease::State::release_state( $source, App::BatchRelease::MetaCPAN->new );
+
+Returns a HashRef or undef: undef when the source has no F<dist.ini>, else a
+hash reference of C<repo>, the C<id> of the source, C<name> and C<version>,
+and C<state>, one of:
 
 =over
 
@@ -171,10 +175,14 @@ sub release_state ( $source, $cpan ) {
 
 =func next_version_regexp
 
-C<($config)>, a F<dist.ini> as L<Config::INI::Reader> reads it.  The
-C<version_regexp> of its C<[Git::NextVersion]> section, or the default of the
-plugin, C<^v(.+)$>, when the section sets none.  Undef when there is no such
-section.  A section with a name, such as C<[Git::NextVersion / Next]>, counts.
+C<($config)>, a F<dist.ini> as L<Config::INI::Reader> reads it.
+
+Returns a string or undef: the C<version_regexp> of its C<[Git::NextVersion]>
+section, or the default of the plugin, C<^v(.+)$>, when the section sets none.
+Undef when there is no such section.  A section with a name, such as
+C<[Git::NextVersion / Next]>, counts.
+
+    my $regexp = next_version_regexp( Config::INI::Reader->read_string($ini) );
 
 =cut
 
@@ -186,10 +194,14 @@ sub next_version_regexp ($config) {
 
 =func last_version_tag
 
-C<($regexp, @tags)>.  The tag whose first capture of C<$regexp> is the
+C<($regexp, @tags)>.
+
+Returns a HashRef or undef: the tag whose first capture of C<$regexp> is the
 highest version, as a hash reference of C<tag> and C<version>, the capture.
 Undef when no tag matches, or no capture is a version that L<version> can
 read.
+
+    my $last = last_version_tag( '^v?(\d+\.\d+)$', $source->tags );
 
 =cut
 
