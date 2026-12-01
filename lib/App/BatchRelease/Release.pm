@@ -1,6 +1,6 @@
 package App::BatchRelease::Release;
 
-# ABSTRACT: Run the release of one Dist::Zilla distribution, with credentials handed over in memory
+# ABSTRACT: Run the release tests or the release of one Dist::Zilla distribution, with credentials handed over in memory
 
 use 5.040;
 use warnings FATAL => 'all';
@@ -27,6 +27,9 @@ the C<[UploadToCPAN]> plugins of the distribution get the PAUSE username and
 password from this program, so none of them asks for them, and none reads
 F<~/.pause>.
 
+L</test> does what C<dzil test --release --keep-build-dir> does, before the
+batch, and uploads nothing.
+
 =head2 HOW THE CREDENTIALS REACH THE UPLOAD PLUGIN
 
 L<Dist::Zilla::Plugin::UploadToCPAN> takes its C<username> and C<password>
@@ -45,24 +48,54 @@ A lazy attribute that has a value does not run its default, so neither a
 stash, nor F<~/.pause>, nor a prompt is asked.  That holds whatever the
 F<dist.ini> names as its stash.
 
-A child also keeps the batch apart: each release loads the plugins of its own
-distribution into a fresh process, and a release that dies, or changes the
-directory or the environment, takes only its own process with it.
+A child also keeps the batch apart: each release and each test run loads the
+plugins of its own distribution into a fresh process, and one that dies, or
+changes the directory or the environment, takes only its own process with it.
 
 =func release
 
 C<($root, $credentials, %options)>.  Releases the distribution in the
-checkout C<$root>, in a child process, and waits for it.  The output of the
-release goes to the standard output and the standard error of this program.
+checkout C<$root>, as C<dzil release> does, in a child process, through
+L</in_child>, with the credentials handed to the Dist::Zilla object.
 
-Returns a HashRef of C<error>, undef when the release succeeded, else the
-reason that it failed, and C<built>, the directory of the build that the
-child released, when it got that far.
+Returns a HashRef, what L</in_child> returns.
 
-    my $outcome = App::BatchRelease::Release::release( '/bogus/Foo-Bar', $credentials, lib => ['/bogus/Foo-Baz/.build/lib'] );
+    my $outcome = App::BatchRelease::Release::release( '/bogus/Foo-Bar', $credentials, lib => ['/bogus/Foo-Baz/.build/abc/lib'] );
 
-The child exits through L</child>, with C<POSIX::_exit>, and never returns
-from this call.  This process returns.
+=cut
+
+sub release ( $root, $credentials, %options ) {
+    return in_child( 'release', $root, sub { dzil( $root, $credentials, 'release' ) }, %options );
+}
+
+=func test
+
+C<($root, %options)>.  Runs the release tests of the distribution in the
+checkout C<$root>, as C<dzil test --release --keep-build-dir> does, in a child
+process, through L</in_child>.  That builds the distribution in a new
+directory under F<.build/> of the checkout, and runs its tests there with
+C<RELEASE_TESTING> and C<AUTHOR_TESTING>.  It keeps the build, also when the
+tests pass, so that the caller can give its F<lib/> to the tests of a
+distribution that requires it.  The caller removes the build.  It hands no
+credentials, and uploads nothing.
+
+Returns a HashRef, what L</in_child> returns.
+
+    my $outcome = App::BatchRelease::Release::test('/bogus/Foo-Bar');
+    say "the release tests failed: $outcome->{error}" if defined $outcome->{error};
+
+=cut
+
+sub test ( $root, %options ) {
+    return in_child( 'release tests', $root, sub { dzil( $root, undef, qw{test --release --keep-build-dir} ) }, %options );
+}
+
+=func in_child
+
+C<($what, $root, $run, %options)>.  Runs the code C<$run>, which runs C<dzil>
+in the checkout C<$root>, in a child process, through L</child>, and waits for
+it.  C<$what> names the work in the messages, such as C<release>.  The output
+goes to the standard output and the standard error of this program.
 
 With C<< stdin => PATH >>, the child reads its standard input from C<PATH>,
 for the questions that the plugins of the distribution ask, such as
@@ -70,20 +103,29 @@ C<[ConfirmRelease]>.  The caller passes F</dev/tty> when its own standard
 input carried the credentials.
 
 With C<< lib => \@dirs >>, the child puts C<@dirs> at the front of
-C<PERL5LIB>, so that the tests of the release, which C<[TestRelease]> runs
-in another process, find modules that are not installed, such as those of
-a distribution of the batch that was released a moment ago.
+C<PERL5LIB>, so that the tests, which Dist::Zilla runs in another process,
+find modules that are not installed, such as those of a distribution of the
+batch that was built a moment ago.
+
+Returns a HashRef of C<error>, undef when C<$run> returned, else the reason
+that the child failed, such as C<the release exited 1>, and C<built>, the
+directory of the build that C<$run> returned, when it got that far.
+
+    my $outcome = in_child( 'release', '/bogus/Foo-Bar', sub { dzil( '/bogus/Foo-Bar', $credentials, 'release' ) } );
+
+The child exits through L</child>, with C<POSIX::_exit>, and never returns
+from this call.  This process returns.
 
 =cut
 
-sub release ( $root, $credentials, %options ) {
+sub in_child ( $what, $root, $run, %options ) {
     STDOUT->flush;
     STDERR->flush;
     pipe( my $read, my $write ) or return { error => "pipe: $!" };
     my $pid = fork // return { error => "fork: $!" };
     if ( !$pid ) {
         close $read or POSIX::_exit(1);
-        child( $root, $credentials, $write, %options );
+        child( $what, $root, $run, $write, %options );
     }
     close $write or return { error => "close: $!" };
     my $built = do { local $/ = undef; <$read> }
@@ -93,67 +135,68 @@ sub release ( $root, $credentials, %options ) {
     waitpid( $pid, 0 ) == $pid or return { error => "waitpid: $!" };
     my $status  = $?;
     my %outcome = ( built => $built eq q{} ? undef : $built );
-    return { %outcome, error => undef }                                                   if !$status;
-    return { %outcome, error => 'the release was killed by signal ' . ( $status & 127 ) } if $status & 127;
-    return { %outcome, error => 'the release exited ' . ( $status >> 8 ) };
+    return { %outcome, error => undef }                                                 if !$status;
+    return { %outcome, error => "the $what was killed by signal " . ( $status & 127 ) } if $status & 127;
+    return { %outcome, error => "the $what exited " . ( $status >> 8 ) };
 }
 
 =func child
 
-C<($root, $credentials, $report, %options)>, as L</release> takes them, and
+C<($what, $root, $run, $report, %options)>, as L</in_child> takes them, and
 the handle C<$report> to the parent.  The body of the child process: runs
-L</dzil_release>, writes the directory of the build to C<$report>, and ends
-the process, with status 0 when it succeeded and 1 when it died, after it
+C<$run>, writes the directory of the build that it returns to C<$report>, and
+ends the process, with status 0 when it succeeded and 1 when it died, after it
 prints the error.
 
 Returns nothing, because it exits with C<POSIX::_exit>, so that no C<END>
 block and no destructor of an object of the parent, such as a temporary file,
 runs in the child.
 
-    child( $root, $credentials, $write, %options ) if !$pid;
+    child( $what, $root, $run, $write, %options ) if !$pid;
 
 =cut
 
-sub child ( $root, $credentials, $report, %options ) {    ## no critic (Subroutines::RequireFinalReturn) It ends in _exit, which does not return.
+sub child ( $what, $root, $run, $report, %options ) {    ## no critic (Subroutines::RequireFinalReturn) It ends in _exit, which does not return.
     my $ok = eval {
         if ( defined $options{stdin} ) {
             open( STDIN, '<', $options{stdin} ) or die "Cannot read standard input from $options{stdin}: $!\n";
         }
         local $ENV{PERL5LIB} = join q{:}, grep { $_ ne q{} } @{ $options{lib} // [] }, $ENV{PERL5LIB} // q{};
-        my $built = dzil_release( $root, $credentials );
+        my $built = $run->();
         print {$report} "$built\n" if defined $built;
         1;
     };
 
     # The transcript of the batch, for the person who runs it, and not a diagnostic of this code.
-    print {*STDERR} "The release of $root failed: $@" if !$ok;    ## no critic (ProhibitPrintSTDERR)
+    print {*STDERR} "The $what of $root failed: $@" if !$ok;    ## no critic (ProhibitPrintSTDERR)
     STDOUT->flush;
     STDERR->flush;
     close $report or $ok = 0;
     POSIX::_exit( $ok ? 0 : 1 );
 }
 
-=func dzil_release
+=func dzil
 
-C<($root, $credentials)>.  Changes to C<$root> and runs the release there,
-in this process, as C<dzil release> does, after it hands the credentials to
-the Dist::Zilla object through L</hand_credentials>.
+C<($root, $credentials, @command)>.  Changes to C<$root> and runs the
+C<dzil> command C<@command> there, such as C<release>, in this process, as
+C<dzil> does.  When C<$credentials> is defined, it first hands them to the
+Dist::Zilla object through L</hand_credentials>.
 
 Returns a string or undef: the absolute path of the directory of the build, or
 undef when Dist::Zilla does not say.
 
-    my $built = dzil_release( '/bogus/Foo-Bar', $credentials );
+    my $built = dzil( '/bogus/Foo-Bar', $credentials, 'release' );
 
-It dies as the release dies.
+It dies as the command dies.
 
 =cut
 
-sub dzil_release ( $root, $credentials ) {
+sub dzil ( $root, $credentials, @command ) {
     chdir $root or die "chdir $root: $!\n";
     my $app = Dist::Zilla::App->new;
-    my ( $command, $options, @args ) = $app->prepare_command('release');
+    my ( $command, $options, @args ) = $app->prepare_command(@command);
     my $zilla = $command->zilla;
-    hand_credentials( $zilla, $credentials );
+    hand_credentials( $zilla, $credentials ) if defined $credentials;
     $app->execute_command( $command, $options, @args );
     my $built = $zilla->built_in // return;
     return Mojo::File->new("$built")->to_abs->to_string;

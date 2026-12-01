@@ -12,6 +12,7 @@ use Config::INI::Reader();
 use Getopt::Long();
 use List::Util();
 use MCE::Loop;
+use Mojo::File();
 use Pod::Usage();
 
 use Dist::Conformance();
@@ -36,7 +37,7 @@ use App::BatchRelease::State();
 This is the program C<cpan-batch-release>.  Its POD says how a person uses it.
 This page says what each part does, for a caller and for a test.
 
-A run has four steps:
+A run has five steps:
 
 =over
 
@@ -46,17 +47,23 @@ Fetches each checkout and looks at it, and sorts them into the ones to
 release, in order, and the ones to skip, each with its reason.  It changes no
 work tree, unless L</pull_latest> is set and this is not a dry run.
 
-=item 2. L</listing>
+=item 2. L</check_all>
+
+Runs the release tests of each distribution to release, in order, and skips
+each one whose tests fail, and each one that requires it.  A dry run runs
+them too.
+
+=item 3. L</listing>
 
 Prints both lists.  A dry run stops here.
 
-=item 3. L</confirm>, then the credentials
+=item 4. L</confirm>, then the credentials
 
 Asks the person to confirm the list, then asks for the PAUSE username and
 password, once, through L<App::BatchRelease::Credentials>.  Both happen
-before the first build.
+before the first release.
 
-=item 4. L</release_all>
+=item 5. L</release_all>
 
 Releases each distribution of the list, in order, through
 L<App::BatchRelease::Release>, skips each one that requires a distribution
@@ -76,7 +83,7 @@ The L<App::BatchRelease::Credentials>.
 
 True to stop after the list.  Then nothing reads standard input, nothing
 asks for credentials, and L</pull_latest> changes no checkout.  The fetch of
-L</sync> still runs.
+L</sync> and the release tests of L</check_all> still run.
 
 =attr conformant_only
 
@@ -159,7 +166,7 @@ sub run ( $self, @arguments ) {
 
     my $result = eval {
         $self->credentials->load if $options{credentials} && !$self->dry_run;
-        my $plan = $self->plan(@arguments);
+        my $plan = $self->check_all( $self->plan(@arguments) );
         print listing( $plan, $self->dry_run ? 'Would release' : 'To release' );
         return 0 if $self->dry_run;
         return 0 if !@{ $plan->{release} };
@@ -649,7 +656,8 @@ C<($plan, $verb)>, what L</plan> returns and the words that start the list.
 Returns a string, the text of the plan: the distributions to release, in order, each with its
 version, its state, the distributions of the batch that it requires and its
 path, then the ones to skip, each with its reason.  An entry with C<pull>, from
-a dry run, says what the pull would do first.
+a dry run, says what the pull would do first.  An entry with C<untested>, from
+L</check_all>, says why its release tests did not run.
 
 =cut
 
@@ -658,8 +666,9 @@ sub listing ( $plan, $verb ) {
     my @lines   = ( @release ? "$verb, in this order:" : 'Nothing to release.' );
     my $n       = 0;
     for my $entry (@release) {
-        my @needs = @{ $entry->{needs} // [] };
-        push @lines, sprintf( '  %d. %s %s: %s%s%s', ++$n, $entry->{name}, version_of($entry), describe($entry), ( @needs ? '; after ' . join( ', ', @needs ) : q{} ), pull_note($entry) ), "       $entry->{path}";
+        my @needs    = @{ $entry->{needs} // [] };
+        my $untested = defined $entry->{untested} ? "; its release tests did not run: $entry->{untested}" : q{};
+        push @lines, sprintf( '  %d. %s %s: %s%s%s%s', ++$n, $entry->{name}, version_of($entry), describe($entry), ( @needs ? '; after ' . join( ', ', @needs ) : q{} ), pull_note($entry), $untested ), "       $entry->{path}";
     }
     my @skipped = @{ $plan->{skipped} };
     push @lines, 'Skipped:' if @skipped;
@@ -727,12 +736,74 @@ sub confirm ( $self, $plan ) {
     return $YES{$typed} ? 1 : 0;
 }
 
+=method check_all
+
+C<($plan)>, what L</plan> returns.  Runs the release tests of each
+distribution to release, in order, through
+L<App::BatchRelease::Release/test> and L</in_order>, before anything is
+confirmed or released.  A distribution whose release tests fail is skipped,
+and so is each one that requires it, directly or not.  That holds whether or
+not its F<dist.ini> loads C<[TestRelease]>.
+
+On a dry run, a distribution that a pull would change is not tested, because
+its work tree is not yet the one that would be released, and neither is one
+that requires it.  Such an entry stays in the list, with C<untested>, the
+reason.
+
+Each test run keeps its build under F<.build/> of the checkout, so that a
+distribution that requires it gets its F<lib/>.  When all have run, this
+removes the build of each one whose tests passed.  Dist::Zilla leaves the
+build of one that failed, for a person to look at.
+
+When the credentials came on standard input, each test run reads its own
+questions from L<App::BatchRelease::Prompt/answers_from>, as in
+L</release_all>.
+
+Returns a HashRef, a plan as L</plan> returns it: C<release>, the entries
+whose release tests passed or did not run, in order, and C<skipped>, those of
+the plan, then each one whose release tests failed, then each one that
+requires such a distribution, each with C<skip>.
+
+    my $plan = $app->check_all( $app->plan( '/bogus/Foo-Bar', '/bogus/Foo-Baz' ) );
+
+=cut
+
+sub check_all ( $self, $plan ) {
+    my %untested;
+    for my $entry ( @{ $plan->{release} } ) {
+        my ($pulled) = grep { $untested{$_} } @{ $entry->{needs} // [] };
+        $untested{ $entry->{name} } = 'the pull comes first' if defined $entry->{pull};
+        $untested{ $entry->{name} } //= "it requires $pulled, whose release tests did not run" if defined $pulled;
+    }
+    my @stdin  = $self->credentials->from_stdin ? ( stdin => App::BatchRelease::Prompt::answers_from() ) : ();
+    my $walked = in_order(
+        { release => [ grep { !$untested{ $_->{name} } } @{ $plan->{release} } ] },
+        sub ( $entry, %options ) {
+            print "\n== Testing $entry->{name} from $entry->{path}\n";
+            return App::BatchRelease::Release::test( $entry->{path}, @stdin, %options );
+        }
+    );
+    for my $built ( grep { defined } map { $_->{built} } @{ $walked->{done} } ) {
+        Mojo::File->new($built)->remove_tree;
+    }
+    my %passed = map { $_->{name} => 1 } @{ $walked->{done} };
+    my @release =
+      map { defined $untested{ $_->{name} } ? { %$_, untested => $untested{ $_->{name} } } : $_ }
+      grep { $passed{ $_->{name} } || defined $untested{ $_->{name} } } @{ $plan->{release} };
+    my @failed = map { +{ %$_, skip => "its release tests failed: $_->{error}" } } @{ $walked->{failed} };
+    return { release => \@release, skipped => [ @{ $plan->{skipped} }, @failed, @{ $walked->{held} } ] };
+}
+
 =method release_all
 
 C<($plan)>.  Releases each distribution of the plan, in order, through
-L<App::BatchRelease::Release/release>.  A distribution that requires one of
-the batch that was not released, because its release failed or because it
-was skipped for that reason, is skipped.
+L<App::BatchRelease::Release/release> and L</in_order>.  A distribution that
+requires one of the batch that was not released, because its release failed
+or because it was skipped for that reason, is skipped.
+
+When the credentials came on standard input, each release reads its own
+questions from L<App::BatchRelease::Prompt/answers_from>, the terminal or,
+without one, F</dev/null>.
 
 Returns a HashRef of C<released>, C<skipped> and C<failed>, each a list of
 entries.  The skipped ones are those of the plan and then those that this
@@ -741,43 +812,63 @@ skipped, each with C<skip>, and a failed one has C<error>.
     my $outcome = $app->release_all($plan);
     print summary($outcome);
 
-The tests of a release run against the modules that are installed, and a
-distribution of the batch that was released a moment ago is not installed,
-nor yet indexed by CPAN.  So each release gets, through the option C<lib> of
-L<App::BatchRelease::Release/release>, the F<lib/> of the build of each
-distribution of the batch that it requires, directly or not.  The build is
-what went to CPAN, with the versions that C<[PkgVersion]> wrote.
-
-When the credentials came on standard input, each release reads its own
-questions from L<App::BatchRelease::Prompt/answers_from>, the terminal or,
-without one, F</dev/null>.
-
 =cut
 
 sub release_all ( $self, $plan ) {
-    my ( %lib, %reason, @released, @failed );
-    my @skipped = @{ $plan->{skipped} };
-    my @stdin   = $self->credentials->from_stdin ? ( stdin => App::BatchRelease::Prompt::answers_from() ) : ();
+    my @stdin  = $self->credentials->from_stdin ? ( stdin => App::BatchRelease::Prompt::answers_from() ) : ();
+    my $walked = in_order(
+        $plan,
+        sub ( $entry, %options ) {
+            print "\n== Releasing $entry->{name} from $entry->{path}\n";
+            return App::BatchRelease::Release::release( $entry->{path}, $self->credentials, @stdin, %options );
+        }
+    );
+    return { released => $walked->{done}, skipped => [ @{ $plan->{skipped} }, @{ $walked->{held} } ], failed => $walked->{failed} };
+}
+
+=func in_order
+
+C<($plan, $act)>.  Calls the code C<$act> with each entry to release of the
+plan, in order, and the options for L<App::BatchRelease::Release>.  C<$act>
+returns what L<App::BatchRelease::Release/release> returns.  An entry that
+requires one of the batch whose C<$act> failed, or that was held for that
+reason, is held, and C<$act> does not get it.
+
+The tests of a distribution run against the modules that are installed, and a
+distribution of the batch that was built a moment ago is not installed, nor
+yet indexed by CPAN.  So C<$act> gets the option C<lib>, the F<lib/> of the
+build of each distribution of the batch that the entry requires, directly or
+not.  The build has the versions that C<[PkgVersion]> wrote.
+
+Returns a HashRef of C<done>, the entries whose C<$act> succeeded, each with
+C<built>, the directory of its build, C<failed>, the entries whose C<$act>
+failed, each with C<error>, and C<held>, the entries that it held, each with
+C<skip>.
+
+    my $walked = in_order( $plan, sub ( $entry, %options ) { App::BatchRelease::Release::test( $entry->{path}, %options ) } );
+
+=cut
+
+sub in_order ( $plan, $act ) {
+    my ( %lib, %reason, @done, @failed, @held );
     for my $entry ( @{ $plan->{release} } ) {
         my ($blocked) = grep { !$lib{$_} } @{ $entry->{needs} // [] };
         if ( defined $blocked ) {
-            my $skip = { %$entry, skip => "requires $blocked, which $reason{$blocked}" };
-            push @skipped, $skip;
+            push @held, { %$entry, skip => "requires $blocked, which $reason{$blocked}" };
             $reason{ $entry->{name} } = 'was skipped';
             next;
         }
-        print "\n== Releasing $entry->{name} from $entry->{path}\n";
         my @lib     = List::Util::uniq( map { @{ $lib{$_} } } @{ $entry->{needs} // [] } );
-        my $outcome = App::BatchRelease::Release::release( $entry->{path}, $self->credentials, @stdin, @lib ? ( lib => \@lib ) : () );
+        my $outcome = $act->( $entry, @lib ? ( lib => \@lib ) : () );
         if ( defined $outcome->{error} ) {
             push @failed, { %$entry, error => $outcome->{error} };
             $reason{ $entry->{name} } = 'failed';
             next;
         }
-        push @released, $entry;
+        push @done, { %$entry, built => $outcome->{built} };
         $lib{ $entry->{name} } = [ ( defined $outcome->{built} ? "$outcome->{built}/lib" : () ), @lib ];
     }
-    return { released => \@released, skipped => \@skipped, failed => \@failed };
+    return { done => \@done, failed => \@failed, held => \@held };
 }
 
 =func summary
