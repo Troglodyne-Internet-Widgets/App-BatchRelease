@@ -96,6 +96,7 @@ formatter
 formatters
 FQDN
 GiB
+GlobRefs
 GraphQL
 greppable
 hardcode

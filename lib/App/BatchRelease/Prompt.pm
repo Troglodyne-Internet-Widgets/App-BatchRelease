@@ -70,9 +70,9 @@ sub ask ( $message, %options ) {
 
 C<($what)>.
 
-Returns a list, the options C<-in> and C<-out> for L</ask> that ask at
-F</dev/tty>, for when standard input is spoken for, as when the credentials
-came on it.
+Returns a list of strings or GlobRefs, the options C<-in> and C<-out> for
+L</ask>, each with a handle of F</dev/tty>, for when standard input is spoken
+for, as when the credentials came on it.
 
     my $answer = App::BatchRelease::Prompt::ask( 'Release? [y/N]', App::BatchRelease::Prompt::at_terminal('the confirmation') );
 
