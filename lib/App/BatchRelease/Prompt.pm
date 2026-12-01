@@ -21,14 +21,20 @@ use IO::Prompter();
 
 Every question that the program asks goes through L</ask>, over
 L<IO::Prompter>.  The two problems that it solves are those that
-trog-provisioner's C<Trog::Utils::prompt> solves, and in the same way.
+C<trog-provisioner>'s C<Trog::Utils::prompt> solves, and in the same way.
 
 =func ask
 
-C<($message, %options)>.  Asks the question C<$message> and returns what
-the person typed, as L<IO::Prompter/prompt> returns it: an object that is
-false when the input ended before an answer, and true for any line, an empty
-one too.  C<%options> go to L<IO::Prompter> unchanged.  For example, C<-echo>
+C<($message, %options)>.  Asks the question C<$message>.  C<%options> go to
+L<IO::Prompter> unchanged.
+
+Returns an object, what the person typed, as L<IO::Prompter/prompt> returns
+it: false when the input ended before an answer, and true for any line, an
+empty one too.
+
+    my $answer = App::BatchRelease::Prompt::ask( 'PAUSE password:', -echo => '*' );
+
+For example, C<-echo>
 masks what the person types, and C<-in> and C<-out> ask somewhere other than
 standard input.
 
@@ -62,9 +68,15 @@ sub ask ( $message, %options ) {
 
 =func at_terminal
 
-C<($what)>.  The options C<-in> and C<-out> for L</ask> that ask at
+C<($what)>.
+
+Returns a list, the options C<-in> and C<-out> for L</ask> that ask at
 F</dev/tty>, for when standard input is spoken for, as when the credentials
-came on it.  It dies, naming C<$what>, when there is no terminal.
+came on it.
+
+    my $answer = App::BatchRelease::Prompt::ask( 'Release? [y/N]', App::BatchRelease::Prompt::at_terminal('the confirmation') );
+
+It dies, naming C<$what>, when there is no terminal.
 
 =cut
 
@@ -77,11 +89,14 @@ sub at_terminal ($what) {
 
 =func answers_from
 
-The path that a child process reads its answers from when standard input
-is spoken for: F</dev/tty> when this process can open it, else F</dev/null>,
+Returns a string, the path that a child process reads its answers from when
+standard input is spoken for: F</dev/tty> when this process can open it, else
+F</dev/null>,
 where a question gets the end of the input and takes its default.  A process
 with no controlling terminal can see F</dev/tty>, and even read its mode, and
 still fails to open it, so this opens it to find out.
+
+    my $stdin = App::BatchRelease::Prompt::answers_from();
 
 =cut
 
@@ -93,8 +108,12 @@ sub answers_from () {
 
 =func interactive
 
-1 when a person can answer a question on standard input: standard input and
-the selected output are both terminals.  Else 0.  A question that nobody
+Returns an integer: 1 when a person can answer a question on standard input,
+because standard input and the selected output are both terminals, else 0.
+
+    die "Pass --yes.\n" if !App::BatchRelease::Prompt::interactive();
+
+A question that nobody
 answers does not fail.  It stops the run until something kills it.  So a
 caller asks this before it asks a question.
 
@@ -106,8 +125,10 @@ sub interactive () {
 
 =func output_is_redirected
 
-True when standard input is a terminal and the selected output is not.  Then
-a person can type an answer but cannot see the question.
+Returns a boolean, true when standard input is a terminal and the selected
+output is not.  Then a person can type an answer but cannot see the question.
+
+    my @out = App::BatchRelease::Prompt::output_is_redirected() ? ( -out => '/dev/tty' ) : ();
 
 =cut
 

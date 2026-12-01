@@ -18,6 +18,7 @@ ACL
 addon
 AIO
 API
+api
 arg
 args
 argv
@@ -32,6 +33,7 @@ backends
 BackPAN
 backtick
 basename
+Baugh
 bugtracker
 checksummed
 checksumming
@@ -57,6 +59,7 @@ coderef
 config
 configs
 CPAN
+cpan
 cpanm
 CPUs
 cron
@@ -69,6 +72,7 @@ deduplicates
 deduplicating
 dep
 deps
+destructor
 dev
 DHCP
 dir
@@ -116,6 +120,7 @@ LDAP
 LDAPS
 LDIF
 lifecycle
+LLC
 lookups
 loopback
 lowercased
@@ -218,7 +223,9 @@ TLDs
 TLS
 TODO
 toolchain
+Troglodyne
 TXT
+ua
 udev
 UDP
 UI

@@ -130,10 +130,14 @@ our %YES = map { $_ => 1 } qw{y yes};
 
 =method run
 
-C<(@arguments)>.  Runs the program with the arguments of the command line,
-and returns its exit status: 0 when nothing failed, 1 when a release failed,
-and 2 for a mistake in the arguments or a run that stopped before the first
-release, such as an unanswered question or credentials that PAUSE refused.
+C<(@arguments)>.  Runs the program with the arguments of the command line.
+
+Returns an integer, the exit status: 0 when nothing failed, 1 when a release
+failed, and 2 for a mistake in the arguments or a run that stopped before the
+first release, such as an unanswered question or credentials that PAUSE
+refused.
+
+    exit App::BatchRelease->new->run(@ARGV);
 
 =cut
 
@@ -178,8 +182,14 @@ sub run ( $self, @arguments ) {
 
 C<(@paths)>.  Looks at each path through L</inspect_all>, and orders the
 distributions to release through L<App::BatchRelease::Prereqs/order>.
-Returns a hash reference of C<release>, the entries to release, in order,
-and C<skipped>, the entries to skip, in the order of the paths.  An entry is
+
+Returns a HashRef of C<release>, the entries to release, in order, and
+C<skipped>, the entries to skip, in the order of the paths.
+
+    my $plan = $app->plan( '/bogus/Foo-Bar', '/bogus/Foo-Baz' );
+    say $_->{name} for @{ $plan->{release} };
+
+An entry is
 what L</inspect> returns, and an entry to release has C<needs> too, the
 names of the distributions of the batch that it requires.  A distribution
 whose requirements in the batch form a cycle is skipped, and so is one that
@@ -216,8 +226,14 @@ sub plan ( $self, @paths ) {
 
 =method inspect_all
 
-C<(@paths)>.  Returns what L</inspect> returns for each path, in the order of
-the paths.  An entry that is not skipped also has C<prereqs>, a hash
+C<(@paths)>.
+
+Returns a list of HashRef, what L</inspect> returns for each path, in the
+order of the paths.
+
+    my @entries = $app->inspect_all( '/bogus/Foo-Bar', '/bogus/Foo-Baz' );
+
+An entry that is not skipped also has C<prereqs>, a hash
 reference of C<provides> and C<requires>, as
 L<App::BatchRelease::Prereqs/provides> and
 L<App::BatchRelease::Prereqs/requires> return them for the path.  An entry
@@ -251,7 +267,7 @@ sub inspect_all ( $self, @paths ) {
 
     MCE::Loop->init( max_workers => $workers, chunk_size => 1 );
     my %by_chunk = MCE::Loop->run(
-        sub ( $mce, $chunk, $chunk_id ) {
+        sub ( $, $chunk, $chunk_id ) {
 
             # The die handler of an MCE worker that starts in an eval, as run does,
             # ends the worker on a die caught more than 7 frames below an eval.
@@ -266,10 +282,17 @@ sub inspect_all ( $self, @paths ) {
 
 =method inspect
 
-C<($path)>.  An entry for one path: a hash reference of C<path>, and, when
-it got that far, C<name>, C<version> and the rest of what
+C<($path)>.
+
+Returns a HashRef, the entry for one path: C<path>, and, when it got that far,
+C<name>, C<version> and the rest of what
 L<App::BatchRelease::State/release_state> returns.  An entry to skip has
-C<skip>, the reason.  The path is skipped when:
+C<skip>, the reason.
+
+    my $entry = $app->inspect('/bogus/Foo-Bar');
+    say "$entry->{path}: $entry->{skip}" if defined $entry->{skip};
+
+The path is skipped when:
 
 =over
 
@@ -358,10 +381,16 @@ sub inspect ( $self, $path ) {
 
 =method fork_reason
 
-C<($path)>.  Why the checkout C<$path> is a fork: the newest release of its
-distribution on CPAN is by a PAUSE ID that L</authors> does not name.  Undef
-when one of L</authors> uploaded that release, or when the distribution has
-no release.  It reads the name from the F<dist.ini> of the work tree, before
+C<($path)>.
+
+Returns a string or undef.  The string says why the checkout C<$path> is a
+fork: the newest release of its distribution on CPAN is by a PAUSE ID that
+L</authors> does not name.  Undef when one of L</authors> uploaded that
+release, or when the distribution has no release.
+
+    my $reason = $app->fork_reason('/bogus/Foo-Bar');
+
+It reads the name from the F<dist.ini> of the work tree, before
 any fetch.  When that file does not parse or names no distribution, it gives
 undef, and L<App::BatchRelease::State/release_state> reports the problem
 later.  It dies when MetaCPAN fails.
@@ -378,10 +407,13 @@ sub fork_reason ( $self, $path ) {
 =method sync
 
 C<($source)>, an L<App::BatchRelease::Source::Git>.  Brings the checkout up to
-date with its upstream, as far as it may, and says how it stands.  Returns a
-hash reference with C<skip>, the reason to skip the checkout, or else with
+date with its upstream, as far as it may, and says how it stands.
+
+Returns a HashRef with C<skip>, the reason to skip the checkout, or else with
 what a dry run would do, if anything: C<pull>, what L</inspect> says of it,
 and C<switch>, true when it would check out the default branch.
+
+    my $sync = $app->sync( App::BatchRelease::Source::Git->new( root => '/bogus/Foo-Bar' ) );
 
 First it fetches the remote of the upstream of the default branch, on a dry
 run too, because a fetch changes no branch and no work tree.  Then it counts
@@ -460,8 +492,11 @@ sub sync ( $self, $source ) {
 
 =func plural
 
-C<($count, $noun)>.  The count and the noun, with an C<s> unless the count is
-1, such as C<1 commit> and C<2 commits>.
+C<($count, $noun)>.
+
+Returns a string, the count and the noun, with an C<s> unless the count is 1.
+
+    my $words = plural( 2, 'commit' );    # 2 commits
 
 =cut
 
@@ -471,8 +506,12 @@ sub plural ( $count, $noun ) {
 
 =func changed
 
-C<(@changes)>, what L<App::BatchRelease::Source::Git/changes> returns.  How
-many paths of the work tree are changed or untracked, in words.
+C<(@changes)>, what L<App::BatchRelease::Source::Git/changes> returns.
+
+Returns a string, how many paths of the work tree are changed or untracked,
+in words.
+
+    my $words = changed( $source->changes );    # 2 changed or untracked paths in the work tree
 
 =cut
 
@@ -482,9 +521,15 @@ sub changed (@changes) {
 
 =func due
 
-C<($state)>, what L<App::BatchRelease::State/release_state> returns.  Undef
-when the distribution is due for a release that C<dzil release> can make,
-else the reason that it is not:
+C<($state)>, what L<App::BatchRelease::State/release_state> returns.
+
+Returns a string or undef: undef when the distribution is due for a release
+that C<dzil release> can make, else the reason that it is not.
+
+    my $reason = due($state);
+    say "skipped: $reason" if defined $reason;
+
+The reasons:
 
 =over
 
@@ -521,11 +566,17 @@ sub due ($state) {
 
 =func conformance_problem
 
-C<($root)>.  Undef when the checkout C<$root> is in full conformance, as
-L<Dist::Conformance> defines it: L<Dist::Conformance/check> reports no check
-as C<fail>, which is when C<conformance check> exits 0.  Else the reason,
-which names each check that failed, or says why the check could not run, for
-example when the checkout has no F<.conformance.yml>.  It reads the
+C<($root)>.
+
+Returns a string or undef: undef when the checkout C<$root> is in full
+conformance, as L<Dist::Conformance> defines it: L<Dist::Conformance/check>
+reports no check as C<fail>, which is when C<conformance check> exits 0.  Else
+the reason, which names each check that failed, or says why the check could
+not run, for example when the checkout has no F<.conformance.yml>.
+
+    my $problem = conformance_problem('/bogus/Foo-Bar');
+
+It reads the
 checkout, and changes nothing in it.  It fetches the standards of a git
 source into the cache of L<Dist::Conformance::Source::Git>.
 
@@ -541,7 +592,11 @@ sub conformance_problem ($root) {
 
 =func first_line
 
-C<($message)>.  The first line of C<$message>, without its newline.
+C<($message)>.
+
+Returns a string, the first line of C<$message>, without its newline.
+
+    my $line = first_line($@);
 
 =cut
 
@@ -551,7 +606,11 @@ sub first_line ($message) {
 
 =func describe
 
-C<($entry)>.  The state of an entry to release, in words.
+C<($entry)>.
+
+Returns a string, the state of an entry to release, in words.
+
+    my $words = describe($entry);    # never released
 
 =cut
 
@@ -565,9 +624,13 @@ sub describe ($entry) {
 
 =func version_of
 
-C<($entry)>.  The version that the release of an entry will have, as far as
-this program can tell: the version of F<dist.ini>, or the next after the
+C<($entry)>.
+
+Returns a string, the version that the release of an entry will have, as far
+as this program can tell: the version of F<dist.ini>, or the next after the
 version of the last tag when the tags give it.
+
+    my $version = version_of($entry);    # next after 0.004
 
 =cut
 
@@ -580,7 +643,10 @@ sub version_of ($entry) {
 =func listing
 
 C<($plan, $verb)>, what L</plan> returns and the words that start the list.
-The text of the plan: the distributions to release, in order, each with its
+
+    print listing( $plan, 'To release' );
+
+Returns a string, the text of the plan: the distributions to release, in order, each with its
 version, its state, the distributions of the batch that it requires and its
 path, then the ones to skip, each with its reason.  An entry with C<pull>, from
 a dry run, says what the pull would do first.
@@ -603,9 +669,13 @@ sub listing ( $plan, $verb ) {
 
 =func pull_note
 
-C<($entry)>.  What the pull of a dry run would do for the entry, as words to
-append to its line, such as C<; would check out main and fast-forward 2
+C<($entry)>.
+
+Returns a string, what the pull of a dry run would do for the entry, as words
+to append to its line, such as C<; would check out main and fast-forward 2
 commits first>.  Empty when the entry has no C<pull>.
+
+    my $line = label($entry) . pull_note($entry);
 
 =cut
 
@@ -615,8 +685,12 @@ sub pull_note ($entry) {
 
 =func label
 
-C<($entry)>.  The name of the distribution of an entry and its path, or only
-the path when it has no name.
+C<($entry)>.
+
+Returns a string, the name of the distribution of an entry and its path, or
+only the path when it has no name.
+
+    my $words = label($entry);    # Foo-Bar (/bogus/Foo-Bar)
 
 =cut
 
@@ -626,10 +700,14 @@ sub label ($entry) {
 
 =method confirm
 
-C<($plan)>.  Asks whether to release the distributions of the plan, and
-returns true for C<y> or C<yes>, in any case.  It asks at F</dev/tty> when
-the credentials came on standard input.  It dies when nobody can answer, and
-says to pass C<--yes>.
+C<($plan)>.  Asks whether to release the distributions of the plan.  It asks
+at F</dev/tty> when the credentials came on standard input.
+
+Returns a boolean, true for C<y> or C<yes>, in any case.
+
+    exit 0 if !$app->confirm($plan);
+
+It dies when nobody can answer, and says to pass C<--yes>.
 
 =cut
 
@@ -654,10 +732,14 @@ sub confirm ( $self, $plan ) {
 C<($plan)>.  Releases each distribution of the plan, in order, through
 L<App::BatchRelease::Release/release>.  A distribution that requires one of
 the batch that was not released, because its release failed or because it
-was skipped for that reason, is skipped.  Returns a hash reference of
-C<released>, C<skipped> and C<failed>, each a list of entries.  The skipped
-ones are those of the plan and then those that this skipped, each with
-C<skip>, and a failed one has C<error>.
+was skipped for that reason, is skipped.
+
+Returns a HashRef of C<released>, C<skipped> and C<failed>, each a list of
+entries.  The skipped ones are those of the plan and then those that this
+skipped, each with C<skip>, and a failed one has C<error>.
+
+    my $outcome = $app->release_all($plan);
+    print summary($outcome);
 
 The tests of a release run against the modules that are installed, and a
 distribution of the batch that was released a moment ago is not installed,
@@ -700,9 +782,12 @@ sub release_all ( $self, $plan ) {
 
 =func summary
 
-C<($outcome)>, what L</release_all> returns.  The text of the summary: the
-distributions that were released, skipped, each with the reason, and
-failed, each with the error.
+C<($outcome)>, what L</release_all> returns.
+
+Returns a string, the text of the summary: the distributions that were
+released, skipped, each with the reason, and failed, each with the error.
+
+    print summary( $app->release_all($plan) );
 
 =cut
 

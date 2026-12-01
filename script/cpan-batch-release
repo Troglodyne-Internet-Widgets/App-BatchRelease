@@ -174,7 +174,7 @@ file, put on a command line or in the environment.  Each release runs in a
 child process, made with C<fork>, which has them from its parent, and which
 hands them to the C<[UploadToCPAN]> plugin of the distribution before the
 release starts.  See L<App::BatchRelease::Release/HOW THE CREDENTIALS REACH
-UPLOADTOCPAN>.
+THE UPLOAD PLUGIN>.
 
 The plugins of a distribution can still ask questions of their own, such as
 C<[ConfirmRelease]>, which asks before each upload.  With no terminal, it

@@ -61,8 +61,12 @@ my sub files_under ( $root, $want, @dirs ) {
 
 =func provides
 
-C<($root)>.  The packages that the F<.pm> files under F<lib/> of the
-checkout C<$root> declare, sorted, as an array reference.
+C<($root)>.
+
+Returns an ArrayRef[Str], the packages that the F<.pm> files under F<lib/> of
+the checkout C<$root> declare, sorted.
+
+    my $packages = App::BatchRelease::Prereqs::provides('/bogus/Foo-Bar');
 
 =cut
 
@@ -77,8 +81,12 @@ sub provides ($root) {
 
 =func requires
 
-C<($root)>.  The modules that the distribution in the checkout C<$root>
-requires, in any phase, sorted, as an array reference: what
+C<($root)>.
+
+    my $modules = App::BatchRelease::Prereqs::requires('/bogus/Foo-Bar');
+
+Returns an ArrayRef[Str], the modules that the distribution in the checkout
+C<$root> requires, in any phase, sorted: what
 L<Perl::PrereqScanner> finds in the files under F<lib/>, F<bin/>,
 F<script/> and F<t/>, the keys of each section of F<dist.ini> whose name
 starts with C<Prereqs>, and the modules of F<prereqs.yml> and
@@ -121,7 +129,11 @@ sub requires ($root) {
 
 C<(\%dists)>, a hash from the name of each distribution of the batch to a
 hash reference of C<provides> and C<requires>, as L</provides> and
-L</requires> return them.  Returns a hash reference of:
+L</requires> return them.
+
+    my $order = App::BatchRelease::Prereqs::order( { 'Foo-Bar' => { provides => ['Foo::Bar'], requires => ['perl'] } } );
+
+Returns a HashRef of:
 
 =over
 
