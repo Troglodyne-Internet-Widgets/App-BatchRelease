@@ -3,8 +3,17 @@
 This file is the procedure for work in this repository.  The POD and the files
 named below say what the code is and how it is written.
 
-App-BatchRelease is <one or two sentences: what the distribution does, and the two or
-three files that a newcomer must read first>.
+App-BatchRelease is the program `cpan-batch-release`.  In one run, it releases
+each Dist::Zilla distribution of a set of git checkouts whose work is not all
+on CPAN.  Read `script/cpan-batch-release` first (how a person uses it), then
+`lib/App/BatchRelease.pm` (the four steps of a run) and
+`lib/App/BatchRelease/State.pm` (when a distribution is due).
+
+Never run a real `dzil release` while you work on this, and never run the
+program against a real checkout except with `--dry-run`.  The tests fake
+MetaCPAN, git, PAUSE and the upload.  To try a whole run, make throwaway
+distributions in a temporary directory, and point their `[UploadToCPAN]` at a
+fake PAUSE on 127.0.0.1 with `upload_uri`.
 
 ## Read the code before you change it
 
@@ -56,13 +65,14 @@ In the pull request, name each perl that you ran the tests on.
 
 | | |
 |---|---|
-| `perldoc <the main module>` | what this is for and how a caller uses it |
+| `perldoc cpan-batch-release` | what the program does, its options and its exit status |
+| `perldoc App::BatchRelease` | the steps of a run, for a caller and for a test |
+| `perldoc App::BatchRelease::State` | when a distribution is due, and the source interface that App::Clod can implement too |
+| `perldoc App::BatchRelease::Release` | how the PAUSE credentials reach `[UploadToCPAN]` |
+| `perldoc App::BatchRelease::Credentials` | the credentials block on standard input |
 | `.perlcriticrc` | the policies, which are the house style made enforceable |
 | `Changes` | what changed and when, per release |
 | `dist.ini` | the build, and what has to be installed to run it |
-
-<Add the documents that this distribution has.  The point is a table that
-nobody has to guess at.  Delete the rows that do not apply.>
 
 ## Finishing a changeset
 
