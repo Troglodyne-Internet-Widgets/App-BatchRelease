@@ -16,3 +16,8 @@ cover_db/
 
 # The worktrees that Claude Code makes for its agents, inside the checkout.
 /.claude/worktrees/
+
+# Claude Code makes a worktree here for each agent that it isolates.  They are
+# not part of the distribution, and [Git::Check] refuses a release while they
+# are untracked.
+.claude/worktrees/
