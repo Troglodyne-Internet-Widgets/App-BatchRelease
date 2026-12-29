@@ -15,6 +15,7 @@
 ^MANIFEST\.SKIP$
 
 # For the people who work on the distribution, not for anyone who installs it.
+^AGENTS\.md$
 ^CLAUDE\.md$
 ^git-hooks/
 
